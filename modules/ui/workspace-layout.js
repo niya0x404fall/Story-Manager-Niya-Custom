@@ -48,7 +48,7 @@ function arrangeSummaryActions($history) {
     ["story-summary-mode-manual", "Добавить вручную"],
     ["story-summary-mode-generate", "Сгенерировать"],
     ["story-summary-compress-btn", "Сократить"],
-    ["story-summary-fill-gaps-btn", "Заполнить пробелы"],
+    ["story-summary-fill-gaps-btn", "Создать недостающие саммари"],
     ["story-summary-import-builtin-btn", "Импортировать"],
     ["story-summary-rebuild-btn", "Пересоздать"],
   ];

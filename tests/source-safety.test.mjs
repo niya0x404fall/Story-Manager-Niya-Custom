@@ -140,7 +140,7 @@ test("мобильные иконки имеют отдельную сенсор
   assert.match(css, /\.story-note-actions > \.fa-trash[\s\S]*?width: 42px/);
   assert.match(template, /story-summary-stale-hint/);
   assert.match(template, /Она не передаётся модели/);
-  assert.match(template, /hide\/unhide на неё не влияет/);
+  assert.match(template, /Скрытие сообщений само по себе карточку не отключает/);
 });
 
 test("добавление саммари разделяет готовый текст и генерацию", async () => {

@@ -83,13 +83,13 @@ function decorateSummaryChunk($item, chunk) {
   const excluded = getVisibleExcludedSummarySourceIds(getContext()?.chat || [], chunk);
   if (!isPlaceholder && !isStale && excluded.length) {
     $("<p class='story-summary-source-hint'></p>")
-      .text(`${excluded.length} видимых сообщений вне исходников. Карточка активна. ↻ → «Только видимые сейчас» или «Заполнить пробелы».`)
+      .text(`В карточке не учтены некоторые видимые сообщения (${excluded.length}). Чтобы их пересказать, нажмите ↻ и выберите «Только видимые сейчас» или нажмите «Создать недостающие саммари».`)
       .insertAfter($item.find(".story-summary-chunk-header"));
   } else if (!isPlaceholder && !isStale && !hasBoundSummarySources(chunk)) {
     const $hint = $("<p class='story-summary-source-hint'></p>");
-    $hint.append(document.createTextNode("Состав исходников не сохранён. "));
+    $hint.append(document.createTextNode("У этой карточки не записано, по каким сообщениям она сделана. "));
     $("<button type='button' class='story-summary-bind-sources-btn'></button>")
-      .text("Привязать видимые без запроса")
+      .text("Связать с видимыми сообщениями")
       .appendTo($hint);
     $hint.insertAfter($item.find(".story-summary-chunk-header"));
   }
