@@ -153,7 +153,7 @@ async function confirmSummaryRangeCreation($settingsPanel) {
   let allowPrecedingGap = false;
   if (precedingGaps.length > 0) {
     allowPrecedingGap = await Popup.show.confirm(
-      "Непокрытая история",
+      "Есть сообщения без саммари",
       fmt.summaryPrecedingGapConfirm(
         formatCompactSummaryRanges(precedingGaps),
       ),

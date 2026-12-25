@@ -15,7 +15,7 @@ import {
   resetSummaryAnchorMes,
 } from "./summary-chunks.js";
 import { getSettings } from "./settings.js";
-import { UI } from "./ui-text.js";
+import { fmt, UI } from "./ui-text.js";
 import { createEntity, deleteEntity, setEntities, updateEntity } from "./entities.js";
 import { getContext } from "../../../../extensions.js";
 import { hasBuiltinSummarizeText, getBuiltinSummarizeText } from "./builtin-summary-import.js";
@@ -236,7 +236,7 @@ export async function runManualSummaryRange(
   const precedingGaps = getUncoveredVisibleRangesBefore(start, context.chat);
   if (precedingGaps.length > 0 && !allowPrecedingGap) {
     throw new Error(
-      `Перед диапазоном остались непокрытые видимые сообщения ${formatCompactSummaryRanges(precedingGaps)}. Подтвердите создание ещё раз.`,
+      `${fmt.summaryEarlierMessagesWithoutSummary(formatCompactSummaryRanges(precedingGaps))} Подтвердите создание ещё раз.`,
     );
   }
 
@@ -304,7 +304,7 @@ export function createManualSummaryText(
   const precedingGaps = getUncoveredVisibleRangesBefore(start, context.chat);
   if (precedingGaps.length > 0 && !allowPrecedingGap) {
     throw new Error(
-      `Перед диапазоном остались непокрытые видимые сообщения ${formatCompactSummaryRanges(precedingGaps)}. Подтвердите создание ещё раз.`,
+      `${fmt.summaryEarlierMessagesWithoutSummary(formatCompactSummaryRanges(precedingGaps))} Подтвердите создание ещё раз.`,
     );
   }
 
@@ -416,7 +416,7 @@ export async function fillSummaryGaps(callbacks = {}) {
   const plan = getSummaryFillGapsPlan(chatLength, interval);
 
   if (plan.length === 0) {
-    throw new Error("Пробелов нет — вся история уже покрыта карточками.");
+    throw new Error(UI.summary.noGaps);
   }
 
   const generationToken = tryStartGeneration({

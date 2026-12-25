@@ -5,7 +5,7 @@
       <div class="story-manager-summary-confirm-body">
         <div id="story-summary-source-title" class="story-manager-summary-confirm-title story-summary-source-title"></div>
         <p class="story-manager-summary-confirm-text">Выбор варианта отправит один запрос к модели. Скрытие сообщений само по себе не требует пересборки.</p>
-        <p class="story-summary-source-legacy story-summary-source-hint">У этой карточки не сохранён точный состав исходников. Выберите, какие сообщения использовать теперь.</p>
+        <p class="story-summary-source-legacy story-summary-source-hint">У этой карточки не записано, по каким сообщениям она сделана. Выберите, какие сообщения взять сейчас.</p>
         <div class="story-summary-source-choices"></div>
       </div>
       <div class="story-manager-summary-confirm-footer">
@@ -258,10 +258,9 @@
     <div class="story-manager-prompts-popup-backdrop story-summary-fill-gaps-backdrop"></div>
     <div class="story-manager-prompts-popup-panel story-manager-summary-confirm-panel" role="dialog" aria-modal="true">
       <div class="story-manager-summary-confirm-body">
-        <div class="story-manager-summary-confirm-title">🧩 Заполнить пробелы</div>
+        <div class="story-manager-summary-confirm-title">🧩 Создать недостающие саммари</div>
         <p class="story-manager-summary-confirm-text">
-          Будут созданы карточки только для участков истории без саммари.
-          Существующие карточки останутся без изменений.
+          Будут созданы карточки по видимым сообщениям, для которых ещё нет саммари.
         </p>
         <p id="story-summary-fill-gaps-request-info" class="story-manager-summary-confirm-info"></p>
         <p id="story-summary-fill-gaps-ranges-info" class="story-manager-summary-confirm-info story-summary-fill-gaps-ranges"></p>
@@ -271,7 +270,7 @@
           ❌ Не делать
         </button>
         <button type="button" id="story-summary-fill-gaps-confirm-btn" class="menu_button">
-          ✅ Заполнить
+          ✅ Создать саммари
         </button>
       </div>
     </div>

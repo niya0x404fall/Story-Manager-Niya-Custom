@@ -92,7 +92,7 @@ export function assertSummarySourcesUnchanged(chat, entries, selection) {
     const state = selection.sourceMessageStates[index];
     if (chat[entry.messageId] !== entry.message ||
         getSummaryMessageFingerprint(chat[entry.messageId]) !== state.fingerprint) {
-      throw new Error("Исходники изменились во время запроса. Готовый ответ не сохранён, прежняя карточка осталась.");
+      throw new Error("Сообщения изменились, пока модель писала саммари. Новый текст не сохранён.");
     }
   }
 }
@@ -132,10 +132,10 @@ export function getSummarySourceChoices(chat, chunk) {
     const available = chunk.sourceMessageStates.filter((state) => chat[state.messageId]);
     choices.push({
       mode: SUMMARY_SOURCE_MODE.ORIGINAL,
-      label: chunk.sourceSelectionVersion === 2 ? "По вручную привязанным сообщениям" : "По сохранённым исходникам",
+      label: chunk.sourceSelectionVersion === 2 ? "Сообщения, выбранные вручную" : "По сообщениям, из которых сделана эта карточка",
       description: chunk.sourceSelectionVersion === 2
         ? "Сообщения, которые вы вручную связали с готовым текстом. Содержание саммари не проверялось."
-        : "Тот же набор, что при последнем создании карточки, включая скрытое позже. Текст сообщений берётся текущий.",
+        : "Берёт те же сообщения, что в прошлый раз, в том числе скрытые позже. Использует их текущий текст.",
       count: available.length,
       hiddenCount: available.filter((state) => chat[state.messageId]?.is_system).length,
     });
@@ -144,7 +144,7 @@ export function getSummarySourceChoices(chat, chunk) {
   choices.push({
     mode: SUMMARY_SOURCE_MODE.VISIBLE,
     label: "Только видимые сейчас",
-    description: "Заново взять диапазон, исключив все скрытые сообщения. Ранее исключённые, но открытые теперь сообщения войдут.",
+    description: "Берёт все сообщения в этом диапазоне, которые сейчас видны в чате.",
     count: visible.length,
     hiddenCount: 0,
   });
@@ -153,7 +153,7 @@ export function getSummarySourceChoices(chat, chunk) {
     choices.push({
       mode: SUMMARY_SOURCE_MODE.ALL,
       label: "Весь диапазон, включая скрытые",
-      description: "Для старой карточки, чьи правильные исходники вы скрыли ради экономии токенов. Ненужные скрытые ветки тоже попадут в запрос.",
+      description: "Берёт все сообщения в диапазоне, в том числе скрытые ответы и ветки.",
       count: all.length,
       hiddenCount: all.filter(({ message }) => message.is_system).length,
     });

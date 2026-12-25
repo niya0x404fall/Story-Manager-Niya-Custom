@@ -287,7 +287,7 @@ test("ручной генератор не отправляет запрос ч�
 
   await assert.rejects(
     () => actions.runManualSummaryRange(12, 12),
-    /непокрытые видимые сообщения 10–10/,
+    /Для более ранних видимых сообщений \(10–10\) пока нет саммари/,
   );
   assert.equal(h.calls.length, 1);
 });
@@ -437,7 +437,7 @@ test("правка исходника в полёте запрещает сох�
   const generation = h.generator.regenerateSummaryChunk(card.id, { sourceMode: "original" });
   h.context.chat[0].mes = "Different event";
   pending.resolve("Outdated result");
-  await assert.rejects(generation, /Исходники изменились/);
+  await assert.rejects(generation, /Сообщения изменились, пока модель писала саммари/);
   assert.equal(h.cards()[0].text, oldText);
 });
 
