@@ -336,3 +336,35 @@ test("reasons distinguish pinning and missing original",async()=>{
   assert.match(report.reasons[0],/№0/);
   assert.match(report.reasons[1],/закреплена/);
 });
+
+test("confirmation queue recovers a card deleted before upgrade without rewinding paid automation", async () => {
+  const h = await setup(82, 60);
+  const state = h.context.chatMetadata["story-manager-summary-state"];
+  state.summaryAnchorMes = 69;
+  Object.assign(h.settings, { memoryEconomy: true, summaryInterval: 30 });
+  const preview = h.runtime.economyPreview();
+  assert.deepEqual(plain(preview.range), { start: 60, end: 80 });
+  assert.equal(preview.beforeSend(), true);
+  assert.equal(state.summaryAnchorMes, 69);
+  assert.equal(h.chunks.getNextAutomaticSummaryPlan(10, h.context.chat).start, 69);
+  assert.equal(h.calls.length, 0);
+  await h.generator.generateSummaryChunk(preview);
+  assert.equal(h.calls.length, 1);
+  assert.equal(h.runtime.economyPreview(), null);
+});
+
+test("deleted middle card refreshes queue and cancels stale preview, disabled and hidden stay skipped", async () => {
+  const h = await setup(12, 8);
+  h.context.chatMetadata["story-manager-summary-state"].summaryAnchorMes = 8;
+  Object.assign(h.settings, { memoryEconomy: true, summaryInterval: 30 });
+  const previous = h.runtime.economyPreview();
+  const entities = await h.load("modules/entities.js");
+  h.cards()[2].enabled = false;
+  assert.equal(h.runtime.economyPreview().range.start, 8);
+  h.context.chat[3].is_system = true;
+  entities.deleteEntity("summaryChunks", 4);
+  entities.deleteEntity("summaryChunks", 5);
+  assert.equal(previous.beforeSend(), false);
+  assert.deepEqual(plain(h.runtime.economyPreview().range), { start: 4, end: 4 });
+  assert.equal(h.calls.length, 0);
+});

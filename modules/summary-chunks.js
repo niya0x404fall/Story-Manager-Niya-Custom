@@ -396,7 +396,12 @@ export function getNextAutomaticSummaryPlan(
     return null;
   }
 
-  const start = getNextChunkStart(messages.length);
+  // The confirmation queue must recover gaps left by earlier deletions,
+  // even when the automatic cursor was saved beyond the missing card.
+  // Never rewind paid background generation or change the stored cursor here.
+  const start = allowPartial
+    ? calculateContinuousSummaryFrontier(messages, 0)
+    : getNextChunkStart(messages.length);
   if (start >= messages.length) {
     return null;
   }
