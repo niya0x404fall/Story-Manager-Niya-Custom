@@ -234,3 +234,105 @@ test("automatic budget Stop aborts provider and leaves old cards untouched", asy
   assert.equal(h.cards().length,6);
   assert.equal(h.chunks.archiveDepth(),0);
 });
+
+test("economy preview needs no provider and skips hidden messages and newest reply", async () => {
+  const h = await setup(11, 6);
+  assert.equal(h.runtime.economyPreview(), null);
+  Object.assign(h.settings,{memoryEconomy:true,summaryInterval:30,memoryRecent:true,memoryCompact:true});
+  h.context.chat[7].is_system = true;
+  const p = h.runtime.economyPreview();
+  assert.deepEqual(plain(p.selectedMessages.map(e=>e.messageId)),[6,8,9]);
+  assert.match(p.label,/300 ток/);
+  assert.equal(h.calls.length,0);
+  assert.equal(p.beforeSend(),true);
+  await h.generator.generateSummaryChunk(p);
+  assert.equal(h.calls.length,1);
+  assert.match(h.calls[0].systemPrompt,/at most 45 English words/);
+  assert.match(h.calls[0].prompt,/Synthetic development 5/);
+  assert.doesNotMatch(h.calls[0].prompt,/Synthetic development 4/);
+  assert.equal(h.runtime.economyPreview(),null);
+});
+
+test("economy rejects stale approvals before calling provider", async () => {
+  for (const change of ["hide","swipe","switch","edit","mode"]) {
+    const h = await setup(10,6);
+    h.settings.memoryEconomy=true;
+    const p=h.runtime.economyPreview();
+    if (change==="hide") h.context.chat[7].is_system=true;
+    if (change==="swipe") h.context.chat[7].swipe_id=2;
+    if (change==="switch") h.context.chatMetadata={...h.context.chatMetadata};
+    if (change==="edit") h.context.chat[7].mes="edited";
+    if (change==="mode") h.settings.memoryEconomy=false;
+    assert.equal(p.beforeSend(),false);
+    assert.equal(await h.generator.generateSummaryChunk(p),null);
+    assert.equal(h.calls.length,0);
+  }
+});
+
+test("economy pauses automatic summaries and compression even when enabled", async () => {
+  const h=await setup(15,6);
+  Object.assign(h.settings,{memoryEconomy:true,summaryAutoEnabled:true,memoryBudget:true,memoryCap:1,memoryAutoCompress:true});
+  assert.equal(await h.runtime.compressForBudget(true),null);
+  const noop=()=>{};
+  const a=createExtensionHarness({chat:messages(35),settings:{summaryInterval:10,summaryAutoEnabled:true,memoryEconomy:true},overrides:{
+    "modules/buttons.js":{updateSummaryIndicators:noop},
+    "modules/ui/summary.js":{renderSummary:noop},
+    "modules/ui/summary-list.js":{renderSummary:noop},
+    "modules/ui/summary-progress-toast.js":{createSummaryBatchCallbacks:()=>({}),clearSummaryProgressToast:noop},
+    "modules/ui/toasts.js":{toastSummarySuccess:noop,toastSummaryInfo:noop,toastSummaryError:noop,toastInfo:noop},
+  }});
+  a.context.chatMetadata["story-manager-summary-state"]={summaryChatInitialized:true,summaryAnchorMes:0,summaryFrontierVersion:1,lastKnownChatLength:34};
+  await (await a.load("app/summary-auto.js")).maybeGenerateSummary(34);
+  assert.equal(a.calls.length+h.calls.length,0);
+  assert.equal(a.cards().length,0);
+});
+
+test("window hints use actual messages and distinguish missing sources",async()=>{
+  const h=await setup(24,18);
+  h.settings.memoryEconomy=true;
+  h.runtime.checkMemoryPrompt(h.request());
+  assert.match(h.runtime.economyPreview().label,/отложить/);
+  h.runtime.checkMemoryPrompt(h.request(18));
+  assert.match(h.runtime.economyPreview().label,/Близко/);
+  h.runtime.checkMemoryPrompt(h.request(19));
+  assert.match(h.runtime.economyPreview().label,/№18\./);
+  assert.equal(h.calls.length,0);
+});
+
+test("macro diagnoses merged, repeated, missing, changed and wrong-role blocks",async()=>{
+  const h=await setup();
+  const issue=(...entries)=>h.runtime.macroIssue(entries,"### Story Summary test","preset_macro");
+  const block={role:"system",content:"### Story Summary test"};
+  assert.equal(issue(block),"");
+  assert.match(issue(block,block),/Повтор/);
+  assert.match(issue({...block,role:"user"}),/System/);
+  assert.match(issue({...block,content:"other "+block.content}),/объединена/);
+  assert.match(issue({...block,content:"### Story Summary xxx"}),/изменён/);
+  assert.match(issue(),/не найден/);
+});
+
+test("compact instruction scales and remains optional, no automatic rewriting", async()=>{
+  const h=await setup(15,4);
+  const api=await h.load("modules/economy.js");
+  const entries=h.context.chat.slice(4,13).map((message,i)=>({messageId:4+i,message}));
+  for (const e of entries) e.message.extra.token_count=560;
+  const build=()=>api.summaryRequest(entries,{start:4,end:12},h.settings);
+  assert.equal(build().systemPrompt,h.settings.summaryPrompt);
+  h.settings.memoryCompact=true;
+  assert.equal(build().words,162);
+  assert.match(build().prompt,/development 0/);
+  const before=build().input;
+  h.settings.memoryRecent=true;
+  assert.ok(build().input<before);
+  assert.equal(h.cards().length,4);
+  assert.equal(h.calls.length,0);
+});
+
+test("reasons distinguish pinning and missing original",async()=>{
+  const h=await setup();
+  const api=await h.load("modules/memory.js");
+  h.cards()[1].pinned=true;
+  const report=api.inspectPrompt(h.context.chat,h.request(2).chat,h.cards(),0);
+  assert.match(report.reasons[0],/№0/);
+  assert.match(report.reasons[1],/закреплена/);
+});

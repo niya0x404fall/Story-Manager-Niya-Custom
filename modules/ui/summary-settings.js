@@ -1,4 +1,4 @@
-import { budgetStatus, compressForBudget, paintMemoryStats } from "../memory-runtime.js";
+import { economyPreview, budgetStatus, compressForBudget, paintMemoryStats } from "../memory-runtime.js";
 import { memoryDefaults } from "../memory.js";
 import { injectAllEntities, isSummaryMacroAvailable } from "../injection.js";
 import { getSettings, saveSettings } from "../settings.js";
@@ -80,7 +80,7 @@ export function refreshSummarySettingsUI($settingsPanel) {
   updateSummaryAutoControls($settingsPanel);
   updateSummaryInjectionControls($settingsPanel);
 
-  if (!settings.summaryAutoEnabled) {
+  if (!settings.summaryAutoEnabled || settings.memoryEconomy) {
     import("../../app/summary-auto.js").then(({ stopAutomaticSummaryGeneration }) => {
       stopAutomaticSummaryGeneration();
     });
@@ -208,11 +208,32 @@ export function initSummaryUI($settingsPanel) {
       this.value = getSettings()[key];
       return;
     }
+    if (key === "memoryEconomy" && !this.checked && getSettings().summaryAutoEnabled &&
+        !confirm("Автосаммари включено. Возобновить фоновые запросы при новых сообщениях?")) {
+      this.checked = true;
+      return;
+    }
     getSettings()[key] = this.type === "checkbox" ? this.checked : Number(this.value);
     saveSettings();
     paintMemoryStats();
     const { updateSummaryIndicators } = await import("../buttons.js");
     updateSummaryIndicators();
+  });
+  $settingsPanel.find("#story-memory-send").on("click", async function () {
+    const preview = economyPreview();
+    if (!preview || !confirm(preview.label + "\nСоздать одну карточку? Запрос к модели может быть платным.")) return;
+    this.disabled = true;
+    try {
+      const { runSummaryChunkGeneration } = await import("../summary-actions.js");
+      if (!preview.beforeSend()) return toastSummaryWarning("Очередь изменилась. Проверьте диапазон.");
+      const result = await runSummaryChunkGeneration({ ...preview, cancellable: true });
+      if (result === null) toastSummaryWarning("Карточка не сохранена. Проверьте очередь.");
+      else toastSummarySuccess("Карточка создана.");
+    } catch (error) {
+      toastSummaryError(UI.summary.autoError, error);
+    } finally {
+      paintMemoryStats();
+    }
   });
   $settingsPanel.find("#story-memory-compress").on("click", async function () {
     const { ids } = budgetStatus();

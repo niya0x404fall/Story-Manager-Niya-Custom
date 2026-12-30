@@ -1,3 +1,4 @@
+import { summaryRequest } from "../economy.js";
 import { compressionPlan, estimate } from "../memory.js";
 import { isSummaryChunkContextUsable } from "../summary-integrity.js";
 import { getContext } from "../../../../../extensions.js";
@@ -18,7 +19,6 @@ import {
 import {
   CHUNK_TYPE,
   advanceSummaryFrontier,
-  formatChunkTitle,
   getCompressionBackupChunks,
   isSummaryPlaceholderChunk,
   getCombinedChunkText,
@@ -34,7 +34,6 @@ import {
   assertSummarySourcesUnchanged,
   captureSelectedSummarySources,
   combineSummarySources,
-  formatSelectedSummaryMessages,
   selectSummarySources,
 } from "../summary-sources.js";
 import { reconcileSummaryHistory } from "../summary-history.js";
@@ -67,23 +66,7 @@ function assertSameChat(chatMetadataRef) {
   }
 }
 
-function buildGenerationPrompt({ previousText, formattedMessages, range, eventStartDate }) {
-  let fullPrompt = "";
-
-  if (previousText?.trim()) {
-    fullPrompt += `### Existing Summary (continue from here):\n${previousText}\n\n`;
-  }
-
-  if (eventStartDate?.trim()) {
-    fullPrompt += `Дата начала событий: ${eventStartDate.trim()}\n\n`;
-  }
-
-  fullPrompt += `### Messages ${formatChunkTitle(range.start, range.end)} to Summarize:\n${formattedMessages}`;
-  return fullPrompt;
-}
-
-async function runSummaryGeneration(fullPrompt, { signal = null } = {}) {
-  const settings = getSettings();
+async function runSummaryGeneration(request, { signal = null } = {}) {
   const requestController = new AbortController();
   const forwardAbort = () => requestController.abort(signal?.reason);
   if (signal?.aborted) {
@@ -93,9 +76,9 @@ async function runSummaryGeneration(fullPrompt, { signal = null } = {}) {
   }
 
   const generationPromise = generateQuietWithProfile({
-    prompt: fullPrompt,
-    systemPrompt: settings.summaryPrompt,
-    responseLength: 2000,
+    prompt: request.prompt,
+    systemPrompt: request.systemPrompt,
+    responseLength: request.responseLength,
     signal: requestController.signal,
   }).then((rawResult) => removeReasoningFromString(rawResult).trim());
   const cancellablePromise = Promise.race([
@@ -169,8 +152,7 @@ export async function generateSummaryChunkForRange(range, options = {}) {
     : selectSummarySources(
       chatLog, { startMes: start, endMes: end }, SUMMARY_SOURCE_MODE.VISIBLE,
     );
-  const formattedMessages = formatSelectedSummaryMessages(messagesToSummarize);
-  if (!formattedMessages.trim()) {
+  if (!messagesToSummarize.length) {
     return null;
   }
   const sourceSelection = captureSelectedSummarySources(messagesToSummarize);
@@ -180,18 +162,9 @@ export async function generateSummaryChunkForRange(range, options = {}) {
   );
   const staleRevision = chunkRevision(staleExactChunk);
 
-  const previousText = getCombinedChunkText(
-    getSortedSummaryChunks().filter((chunk) => chunk.endMes < start),
-  );
-
+  if (options.beforeSend && !options.beforeSend()) return null;
   const result = await runSummaryGeneration(
-    buildGenerationPrompt({
-      previousText,
-      formattedMessages,
-      range: { start, end },
-      eventStartDate,
-    }),
-    { signal },
+    summaryRequest(messagesToSummarize, { start, end }, getSettings(), eventStartDate), { signal },
   );
 
   if (signal?.aborted) {
@@ -245,6 +218,7 @@ export async function generateSummaryChunk(options = {}) {
 
   return generateSummaryChunkForRange(range, {
     signal: options.signal ?? null,
+    beforeSend: options.beforeSend,
     shouldCommit: options.shouldCommit,
     selectedMessages: options.selectedMessages,
   });
@@ -318,23 +292,14 @@ export async function regenerateSummaryChunk(chunkId, { sourceMode } = {}) {
   }
 
   const messagesToSummarize = selectSummarySources(chatLog, chunk, sourceMode);
-  const formattedMessages = formatSelectedSummaryMessages(messagesToSummarize);
 
-  if (!formattedMessages.trim()) {
+  if (!messagesToSummarize.length) {
     throw new Error("В выбранном наборе нет сообщений. Запрос не отправлен; карточка сохранена.");
   }
   const sourceSelection = captureSelectedSummarySources(messagesToSummarize);
 
-  const previousText = getCombinedChunkText(
-    getSortedSummaryChunks().filter((candidate) => candidate.endMes < start),
-  );
-
   const result = await runSummaryGeneration(
-    buildGenerationPrompt({
-      previousText,
-      formattedMessages,
-      range: { start, end },
-    }),
+    summaryRequest(messagesToSummarize, { start, end }, getSettings()),
   );
 
   assertSameChat(chatMetadataRef);

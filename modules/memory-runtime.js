@@ -1,10 +1,66 @@
+import { summaryRequest, describeWindow } from "./economy.js";
+import { getNextAutomaticSummaryPlan, memoryPlanOptions, areAutomaticSummaryPlansEqual } from "./summary-chunks.js";
 import { beginSummaryBatchCancellation, endSummaryBatchCancellation } from "./summary-cancellation.js";
 import { getContext } from "../../../../extensions.js";
 import { getSettings } from "./settings.js";
 import { getCombinedChunkText, getSortedSummaryChunks, archiveDepth } from "./summary-chunks.js";
 import { compressionPlan, estimate, inspectPrompt } from "./memory.js";
-import { isSummaryChunkContextUsable } from "./summary-integrity.js";
+import { getSummaryMessageFingerprint, isSummaryChunkContextUsable } from "./summary-integrity.js";
 import { tryStartGeneration, finishGeneration, GENERATION_TYPE } from "./generation-state.js";
+
+const windows = new WeakMap();
+
+export function economyPreview() {
+  const { chat, chatMetadata } = getContext() || {};
+  const settings = getSettings();
+  if (!settings.memoryEconomy || !chatMetadata || !Array.isArray(chat)) return null;
+  const plan = getNextAutomaticSummaryPlan(settings.summaryInterval, chat, {
+    ...memoryPlanOptions(settings), allowPartial: true,
+  });
+  if (!plan) return null;
+  const entries = plan.sourceMessageIds.map(messageId => ({ messageId, message: chat[messageId] }));
+  const request = summaryRequest(entries, plan, settings);
+  const fingerprints = entries.map(e => getSummaryMessageFingerprint(e.message));
+  const label = "№" + plan.start + "–" + plan.end + " (" + entries.length + " сообщ.). " +
+    "Исходники ≈ " + request.sources + " ток. Вход с инструкциями ≈ " + request.input + " ток." +
+    (request.words ? " Цель до " + request.words + " англ. слов." : "") +
+    " " + describeWindow(windows.get(chatMetadata), chat, plan.sourceMessageIds);
+  const valid = () => {
+    if (getContext()?.chatMetadata !== chatMetadata || !getSettings().memoryEconomy) return false;
+    const current = getContext().chat;
+    const now = getNextAutomaticSummaryPlan(getSettings().summaryInterval, current, {
+      ...memoryPlanOptions(getSettings()), allowPartial: true,
+    });
+    if (!areAutomaticSummaryPlansEqual(plan, now) || entries.some((e, i) => current[e.messageId] !== e.message || getSummaryMessageFingerprint(e.message) !== fingerprints[i])) return false;
+    const next = summaryRequest(entries, now, getSettings());
+    return next.prompt === request.prompt && next.systemPrompt === request.systemPrompt;
+  };
+  return { label, range: { start: plan.start, end: plan.end }, selectedMessages: entries,
+    beforeSend: valid, shouldCommit: valid };
+}
+
+function paintQueue(settings) {
+  const box = document.querySelector("#story-memory-queue");
+  if (!box) return;
+  box.hidden = !settings.memoryEconomy;
+  if (box.hidden) return;
+  const preview = economyPreview();
+  box.querySelector("span").textContent = preview?.label || "Нет новых сообщений, кроме последней реплики.";
+  box.querySelector("button").disabled = !preview;
+}
+
+export function macroIssue(chat, expected, mode) {
+  if (mode !== "preset_macro") return "Выберите вставку через макрос в пресете.";
+  const exact = chat.filter(m => typeof m?.content === "string" && m.content.trim() === expected);
+  if (chat.filter(m => typeof m?.content === "string" && m.content.includes(expected)).length > 1) return "Повтор блока памяти. Проверьте число макросов.";
+  if (exact.length && exact[0].role !== "system") return "У блока макроса должна быть роль System.";
+  if (exact.length) return "";
+  if (chat.some(m => typeof m?.content === "string" && m.content.includes(expected))) {
+    return "Память объединена с другим текстом. Проверьте «Склеивать сообщения системы» и содержимое блока.";
+  }
+  return chat.some(m => typeof m?.content === "string" && m.content.includes("### Story Summary"))
+    ? "Текст памяти изменён при сборке." : "Отдельный текст макроса не найден в запросе.";
+}
 
 const reports = new WeakMap();
 
@@ -14,6 +70,7 @@ export function budgetStatus() {
 
 export function paintMemoryStats() {
   if (typeof document === "undefined") return;
+  paintQueue(getSettings());
   const panel = document.querySelector("#story-memory-stats");
   if (!panel) return;
   const settings = getSettings();
@@ -43,26 +100,33 @@ function block(cards) {
 export function checkMemoryPrompt(event) {
   if (event?.dryRun !== false || !Array.isArray(event.chat)) return;
   const settings = getSettings();
-  if (!settings.summaryEnabled || !(settings.memoryStats || settings.memoryDedup)) return;
+  if (!settings.memoryEconomy && (!settings.summaryEnabled || !(settings.memoryStats || settings.memoryDedup))) return;
   const context = getContext();
   if (!context?.chatMetadata || !Array.isArray(context.chat)) return;
+  if (settings.memoryEconomy) {
+    const { positions } = inspectPrompt(context.chat, event.chat, [], -1);
+    const snapshot = new Map();
+    snapshot.last = context.chat.length - 1;
+    positions.forEach((pos, id) => {
+      if (pos >= 0) snapshot.set(id, getSummaryMessageFingerprint(context.chat[id]));
+    });
+    windows.set(context.chatMetadata, snapshot);
+    paintMemoryStats();
+  }
+  if (!settings.summaryEnabled || !(settings.memoryStats || settings.memoryDedup)) return;
   const cards = getSortedSummaryChunks().filter(isSummaryChunkContextUsable);
   const expected = block(cards).trim();
   if (!expected) return;
-  const indexes = [];
-  event.chat.forEach((m, i) => {
-    if (m?.role === "system" && typeof m.content === "string" && m.content.trim() === expected) indexes.push(i);
-  });
-  // Only modify one dedicated System message. Merged prompts stay intact.
-  if (indexes.length !== 1 || settings.summaryInjectionPosition !== "preset_macro") {
+  const issue = macroIssue(event.chat, expected, settings.summaryInjectionPosition);
+  if (issue) {
     if (settings.memoryStats) {
-      reports.set(context.chatMetadata, "Отдельный блок макроса не подтверждён. Оптимизация пропущена.");
+      reports.set(context.chatMetadata, issue + " Оптимизация пропущена.");
       paintMemoryStats();
     }
     return;
   }
-  const i = indexes[0];
-  const { retained, uncertain } = inspectPrompt(context.chat, event.chat, cards, i);
+  const i = event.chat.findIndex(m => typeof m?.content === "string" && m.content.trim() === expected);
+  const { retained, uncertain, reasons } = inspectPrompt(context.chat, event.chat, cards, i);
   const sent = settings.memoryDedup ? retained : cards;
   const next = block(sent);
   if (sent.length !== cards.length) {
@@ -71,7 +135,10 @@ export function checkMemoryPrompt(event) {
   }
   if (settings.memoryStats) {
     const warning = uncertain.length ? " Не подтверждено покрытие №" + uncertain.join(", ") + "." : "";
-    reports.set(context.chatMetadata, `Последняя проверка макроса: ≈ ${estimate(next)} ток., пропущено карточек с полными оригиналами: ${cards.length - sent.length}.${warning}`);
+    const details = settings.memoryDedup
+      ? (reasons.length ? " Оставлены (до трёх последних): " + reasons.slice(-3).join(", ") + "." : "")
+      : " Пропуск повторов выключен.";
+    reports.set(context.chatMetadata, `Последняя проверка макроса: ≈ ${estimate(next)} ток., пропущено карточек с полными оригиналами: ${cards.length - sent.length}.${warning}${details}`);
     paintMemoryStats();
   }
 }
@@ -80,14 +147,14 @@ export function checkMemoryPrompt(event) {
 // from prompt inspection, rendering, import, startup or settings changes.
 export async function compressForBudget(automatic = false) {
   const settings = getSettings();
-  if (!settings.memoryBudget || (automatic && !settings.memoryAutoCompress)) return null;
+  if (!settings.memoryBudget || (automatic && (settings.memoryEconomy || !settings.memoryAutoCompress))) return null;
   const { ids } = budgetStatus();
   if (!ids.length) return null;
   const metadata = getContext()?.chatMetadata;
   const valid = () => {
     const now = getSettings();
     return metadata === getContext()?.chatMetadata && now.memoryBudget &&
-      (!automatic || (now.memoryAutoCompress && now.summaryAutoEnabled));
+      (!automatic || (!now.memoryEconomy && now.memoryAutoCompress && now.summaryAutoEnabled));
   };
   const token = tryStartGeneration({ type: GENERATION_TYPE.SUMMARY, owner: "memory.budget" });
   if (!token) return null;

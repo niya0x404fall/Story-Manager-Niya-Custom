@@ -1,4 +1,4 @@
-import { compressForBudget } from "../modules/memory-runtime.js";
+import { compressForBudget, paintMemoryStats } from "../modules/memory-runtime.js";
 import { injectAllEntities } from "../modules/injection.js";
 import { renderSummary } from "../modules/ui/summary-list.js";
 import { updateSummaryIndicators } from "../modules/buttons.js";
@@ -29,7 +29,7 @@ import {
 let automaticSummaryInProgress = false;
 
 function isAutomaticSummaryEnabled() {
-  if (!getSettings().summaryAutoEnabled) {
+  if (getSettings().memoryEconomy || !getSettings().summaryAutoEnabled) {
     return false;
   }
 
@@ -63,6 +63,7 @@ export async function maybeGenerateSummary(_triggerMessageId) {
   syncSummaryStateWithChat(context.chat.length);
   updateSummaryIndicators();
 
+  if (getSettings().memoryEconomy) paintMemoryStats();
   if (!isAutomaticSummaryEnabled()) {
     return;
   }
@@ -99,6 +100,7 @@ export async function maybeGenerateSummary(_triggerMessageId) {
   try {
     const result = await runSummaryChunkGeneration({
       cancellable: true,
+      beforeSend: isAutomaticSummaryEnabled,
       range: { start: plan.start, end: plan.end },
       selectedMessages,
       // Галочка могла быть выключена, пока провайдер готовил ответ.

@@ -389,7 +389,7 @@ export function getNextVisibleChunkRange(
 export function getNextAutomaticSummaryPlan(
   interval,
   chat = getContext()?.chat || [],
-  { safetyTail = DEFAULT_SUMMARY_SAFETY_TAIL, tokenLimit = 0, progress } = {},
+  { safetyTail = DEFAULT_SUMMARY_SAFETY_TAIL, tokenLimit = 0, allowPartial = false, progress } = {},
 ) {
   const messages = Array.isArray(chat) ? chat : [];
   if (!Number.isInteger(interval) || interval < 1 || messages.length === 0) {
@@ -433,6 +433,7 @@ export function getNextAutomaticSummaryPlan(
     }
 
     if (protectedIds.has(messageId)) {
+      if (allowPartial && sourceMessageIds.length) return { start, end: sourceMessageIds.at(-1), sourceMessageIds };
       return null;
     }
 

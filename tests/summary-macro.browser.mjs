@@ -88,6 +88,21 @@ try {
       assert.equal(await page.locator(".story-summary-macro-hint").isVisible(), false);
       await page.locator(".story-memory summary").click();
       assert.equal(await page.locator(".story-memory input:checked").count(), 0);
+      await page.evaluate(() => {
+        window.testContext.chat = Array.from({length:6}, (_, i) => ({name:"Test", mes:"Example " + i}));
+      });
+      const economy = page.locator('[data-memory="memoryEconomy"]');
+      await economy.check();
+      assert.match(await page.locator("#story-memory-queue").innerText(),/№2–4/);
+      const dialog = page.waitForEvent("dialog").then(async d => {
+        assert.match(d.message(),/платным/);
+        await d.dismiss();
+      });
+      await page.locator("#story-memory-send").click();
+      await dialog;
+      assert.equal(await page.locator("#story-memory-send").isEnabled(),true);
+      await economy.uncheck();
+      assert.equal(await page.locator("#story-memory-queue").isVisible(),false);
       await page.locator('[data-memory="memoryStats"]').check();
       await page.locator('[data-memory="memoryTokens"]').check();
       await page.locator('[data-memory="memoryBudget"]').check();

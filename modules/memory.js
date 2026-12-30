@@ -4,6 +4,7 @@ import {
 } from "./summary-integrity.js";
 
 export const memoryDefaults = {
+  memoryEconomy: false, memoryCompact: false, memoryRecent: false,
   memoryStats: false, memoryDedup: false, memoryTokens: false,
   memoryBudget: false, memoryAutoCompress: false,
   memoryThreshold: 4500, memoryCap: 5000, memoryKeep: 2,
@@ -83,13 +84,23 @@ export function inspectPrompt(chat, prompt, cards, blockIndex) {
     const index = final.get(k);
     return m && !m.is_system && originals.get(k) === id && index > blockIndex ? index : -1;
   });
+  const reasons = [];
   const retained = cards.filter(card => {
-    if (card.pinned || card.memoryEdited || !hasExactSummarySources(card) ||
-        !isSummarySourceStateCurrent(card, chat)) return true;
+    const keep = reason => {
+      reasons.push(card.startMes + "–" + card.endMes + " · " + reason);
+      return true;
+    };
+    if (card.pinned) return keep("закреплена");
+    if (card.memoryEdited) return keep("изменена вручную");
+    if (!hasExactSummarySources(card)) return keep("нет точной привязки");
+    if (!isSummarySourceStateCurrent(card, chat)) return keep("исходники изменились");
     let previous = blockIndex;
     for (const { messageId } of card.sourceMessageStates) {
       const current = positions[messageId];
-      if (!(current > previous)) return true;
+      if (!(current > previous)) {
+        if (chat[messageId]?.is_system) return keep("скрыто №" + messageId);
+        return keep(current >= 0 ? "изменён порядок" : "не подтверждено №" + messageId);
+      }
       previous = current;
     }
     return false;
@@ -100,5 +111,5 @@ export function inspectPrompt(chat, prompt, cards, blockIndex) {
     if (!retained.some(c => summaryChunkCoversMessage(c, id))) uncertain.push(id);
     if (uncertain.length === 3) break;
   }
-  return { retained, uncertain };
+  return { retained, uncertain, positions, reasons };
 }

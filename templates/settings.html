@@ -129,8 +129,18 @@
               </label>
             </div>
             <details class="story-manager-block story-memory">
-              <summary><b>Память · эксперимент 0.5.0</b></summary>
+              <summary><b>Память · эксперимент 0.5.1</b></summary>
               <p class="story-manager-hint">Общие настройки. Карточки, закрепления и архив хранятся в текущем чате. Подсчёт приблизительный.</p>
+              <label><input type="checkbox" data-memory="memoryEconomy"> Экономный режим · только с подтверждением</label>
+              <small>Приостанавливает автосаммари и автосжатие во всех чатах. Очередь доступна и при выключенной автоматике. Обычные ручные команды работают отдельно.</small>
+              <div id="story-memory-queue" hidden>
+                <p><span aria-live="polite"></span></p>
+                <small>Показана первая партия до порога или интервала, без последней реплики. Оценка по прошлому запросу, окно может измениться. Проверьте очередь перед продолжением.</small>
+                <button type="button" class="menu_button" id="story-memory-send">Проверить и создать одну карточку</button>
+              </div>
+              <label><input type="checkbox" data-memory="memoryCompact"> Короткие саммари по размеру исходника</label>
+              <label><input type="checkbox" data-memory="memoryRecent"> Для генерации брать только последнюю предыдущую карточку</label>
+              <small>Эти две настройки действуют и на ручную генерацию обычных карточек. Модель может превысить цель по словам. Ранние даты и связи могут потеряться при сокращении контекста. Вставка в ролку без изменений.</small>
               <label><input type="checkbox" data-memory="memoryStats"> Статистика памяти</label>
               <p id="story-memory-stats" aria-live="polite" hidden></p>
               <label><input type="checkbox" data-memory="memoryDedup"> Пропускать пересказ полностью видимых исходников</label>

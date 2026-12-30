@@ -183,6 +183,7 @@ export async function runSummaryChunkGeneration(options = {}) {
       forcePartial,
       range,
       selectedMessages,
+      beforeSend: options.beforeSend,
       signal: cancellable ? getSummaryBatchSignal() : null,
       shouldCommit,
     });
