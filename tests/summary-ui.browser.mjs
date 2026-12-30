@@ -60,6 +60,12 @@ try {
     await window.renderList();
   }, prefix);
 
+  const pin = page.locator(".story-memory-pin");
+  await pin.click();
+  await page.waitForSelector('.story-memory-pin[aria-pressed="true"]');
+  assert.equal(await page.evaluate(() => window.calls.length), 0);
+  await pin.click();
+  await page.waitForSelector('.story-memory-pin[aria-pressed="false"]');
   const arrow = page.locator(".story-summary-chunk-regenerate-btn");
   // Иконки FontAwesome на странице теста не загружаются из сети.
   await arrow.evaluate((element) => { element.textContent = "↻"; });

@@ -1,3 +1,4 @@
+import { paintMemoryStats } from "../memory-runtime.js";
 import { getContext } from "../../../../../extensions.js";
 import { getEntities, updateEntity } from "../entities.js";
 import { createFromTemplate } from "../templates.js";
@@ -39,6 +40,12 @@ function decorateSummaryChunk($item, chunk) {
   applySummaryChunkItemTemplateText($item);
 
   const isPlaceholder = isSummaryPlaceholderChunk(chunk);
+  if (!isPlaceholder) {
+    $("<button type='button' class='menu_button story-memory-pin'></button>")
+      .attr("aria-pressed", String(Boolean(chunk.pinned)))
+      .text(chunk.pinned ? "📌 Открепить" : "Закрепить")
+      .insertAfter($item.find(".story-summary-chunk-header"));
+  }
   const isCompressed = chunk.type === CHUNK_TYPE.COMPRESSED;
   const compressedRange = Array.isArray(chunk.sourceRanges) && chunk.sourceRanges.length
     ? chunk.sourceRanges
@@ -138,6 +145,7 @@ function enterSummaryEditMode(chunkId) {
     }
     const updates = {
       text: newText,
+      memoryEdited: current.memoryEdited || newText !== originalText,
       contextValid: true,
       sourceUnavailable: false,
       ...captureEditedSummarySources(getContext().chat, current),
@@ -181,17 +189,27 @@ const SUMMARY_CARD_LIST_CONFIG = {
       !hasCompressionBackup(),
     );
   },
-  onAfterToggle: () => updateSummaryTokenCountFromChunks(),
+  onAfterToggle: () => { paintMemoryStats(); return updateSummaryTokenCountFromChunks(); },
   onAfterDelete: async () => {
     const { updateSummaryIndicators } = await import("../buttons.js");
     updateSummaryIndicators();
     toastInfo(UI.summary.cardDeleted);
   },
   onAfterRender: async () => {
+    paintMemoryStats();
     updateSummaryStaleHint();
     await updateSummaryTokenCountFromChunks();
   },
   actions: [
+    {
+      selector: ".story-memory-pin",
+      handler: async (_e, { id, reRender }) => {
+        const card = getEntities("summaryChunks").find(item => item.id === id);
+        if (!card || isSummaryPlaceholderChunk(card)) return;
+        updateEntity("summaryChunks", id, { pinned: !card.pinned });
+        await reRender();
+      },
+    },
     {
       selector: ".story-summary-bind-sources-btn",
       handler: async (_e, { id, reRender }) => {

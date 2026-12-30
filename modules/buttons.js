@@ -2,6 +2,7 @@ import { eventSource, event_types } from "../../../../../script.js";
 import { createFromTemplate } from "./templates.js";
 import { getSettings } from "./settings.js";
 import {
+  getNextAutomaticSummaryPlan, memoryPlanOptions,
   getPendingVisibleMessageCount,
   getVisibleMessagesUntilNext,
 } from "./summary-chunks.js";
@@ -357,6 +358,14 @@ async function onLocButtonClick() {
   });
 }
 
+function tokenProgress(settings, chat) {
+  const progress = { tokens: 0 };
+  const plan = getNextAutomaticSummaryPlan(settings.summaryInterval, chat, memoryPlanOptions(settings, progress));
+  const title = plan ? "Саммари готово к созданию" :
+    `К саммари ≈ ${progress.tokens} / ${settings.memoryThreshold} ток. Последняя реплика в резерве.`;
+  return { plan, title };
+}
+
 export function updateSummaryIndicators() {
   const context = SillyTavern.getContext();
   if (!context || !context.chat) return;
@@ -368,7 +377,7 @@ export function updateSummaryIndicators() {
   );
   const pending = getPendingVisibleMessageCount(context.chat);
 
-  const tooltipText =
+  const tooltipText = settings.memoryTokens ? tokenProgress(settings, context.chat).title :
     messagesUntilNext > 0
       ? fmt.summaryUntil(messagesUntilNext, pending)
       : isGenerationInProgress()
@@ -406,7 +415,9 @@ async function onSummaryIndicatorClick() {
     getVisibleMessagesUntilNext(settings.summaryInterval, context.chat),
   );
 
-  if (messagesUntilNext > 0) {
+  const byTokens = settings.memoryTokens && tokenProgress(settings, context.chat);
+  if (byTokens && !byTokens.plan) return toastInfo(byTokens.title);
+  if (!byTokens && messagesUntilNext > 0) {
     toastInfo(fmt.summaryCountdown(messagesUntilNext));
     return;
   }
@@ -414,7 +425,11 @@ async function onSummaryIndicatorClick() {
   try {
     toastSummaryStart(UI.buttons.summary.start);
     const { runSummaryChunkGeneration } = await import("./summary-actions.js");
-    const result = await runSummaryChunkGeneration();
+    const plan = byTokens?.plan;
+    const result = await runSummaryChunkGeneration(plan ? {
+      range: { start: plan.start, end: plan.end },
+      selectedMessages: plan.sourceMessageIds.map(messageId => ({ messageId, message: context.chat[messageId] })),
+    } : {});
     if (result === null) {
       if (isGenerationInProgress()) {
         showGenerationBusyToast();

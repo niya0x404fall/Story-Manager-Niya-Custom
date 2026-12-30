@@ -70,6 +70,16 @@ function saveEntities(type, data) {
 
 export function getNextEntityId(type) {
   const used = new Set(getEntities(type).map((entity) => entity.id));
+  if (type === "summaryChunks") {
+    const state = getContext()?.chatMetadata?.["story-manager-summary-state"];
+    const archive = Array.isArray(state?.memoryArchive) ? state.memoryArchive : [];
+    for (const backup of [state?.compressionBackup, ...archive]) {
+      if (!backup) continue;
+      used.add(backup.compressedChunkId);
+      const cards = Array.isArray(backup) ? backup : backup.sourceChunks;
+      if (Array.isArray(cards)) for (const card of cards) used.add(card?.id);
+    }
+  }
   let id = Date.now();
   while (used.has(id)) id++;
   return id;

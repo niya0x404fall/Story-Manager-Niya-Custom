@@ -1,3 +1,5 @@
+import { compressionPlan, estimate } from "../memory.js";
+import { isSummaryChunkContextUsable } from "../summary-integrity.js";
 import { getContext } from "../../../../../extensions.js";
 import { removeReasoningFromString } from "../../../../../reasoning.js";
 import { getSettings } from "../settings.js";
@@ -121,9 +123,12 @@ async function runSummaryGeneration(fullPrompt, { signal = null } = {}) {
   }
 }
 
-async function runSummaryCompression(sourceText) {
+async function runSummaryCompression(sourceText, signal) {
   const settings = getSettings();
   const requestController = new AbortController();
+  const stop = () => requestController.abort(signal.reason);
+  if (signal?.aborted) throw new DOMException("Stopped", "AbortError");
+  signal?.addEventListener("abort", stop, { once: true });
   return withGenerationTimeout(
     generateQuietWithProfile({
       prompt: sourceText,
@@ -135,7 +140,7 @@ async function runSummaryCompression(sourceText) {
       errorMessage: GENERATION_TIMEOUT_ERROR_MESSAGE,
       onTimeout: () => requestController.abort("Story Manager compression timed out"),
     },
-  );
+  ).finally(() => signal?.removeEventListener("abort", stop));
 }
 
 /**
@@ -346,7 +351,25 @@ export async function regenerateSummaryChunk(chunkId, { sourceMode } = {}) {
   return result;
 }
 
-export async function compressSummary(chunkIds = []) {
+function assertAllowed(chunks, budgetRun) {
+  const settings = getSettings();
+  const cards = getSortedSummaryChunks();
+  if (chunks.some(c => c.pinned)) throw new Error("Сначала открепите выбранные карточки.");
+  if (settings.memoryBudget) {
+    const fresh = cards.filter(isSummaryChunkContextUsable).slice(-settings.memoryKeep);
+    if (fresh.some(c => chunks.some(item => item.id === c.id))) {
+      throw new Error("Последние карточки защищены настройкой бюджета.");
+    }
+  }
+  if (budgetRun) {
+    const { ids } = compressionPlan(cards, settings, getCombinedChunkText);
+    if (!ids.length || JSON.stringify(ids) !== JSON.stringify(chunks.map(c => c.id))) {
+      throw new Error("План сжатия изменился. Обновите список.");
+    }
+  }
+}
+
+export async function compressSummary(chunkIds = [], { budgetRun = false, shouldCommit, signal } = {}) {
   reconcileBeforeSummaryOperation();
   const context = getContext();
   const chatMetadataRef = context.chatMetadata;
@@ -366,16 +389,23 @@ export async function compressSummary(chunkIds = []) {
     throw new Error("Выберите хотя бы одну карточку для сокращения.");
   }
 
+  assertAllowed(chunks, budgetRun);
   // Отбор для сокращения независим от галочки вставки в контекст.
   const combinedText = getCombinedChunkText(chunks.map((chunk) => ({ ...chunk, enabled: true })));
   const sourceRanges = chunks.flatMap((chunk) => getChunkCoverageRanges(chunk));
   const sourceSelection = combineSummarySources(context.chat, chunks);
   const revisions = chunks.map((chunk) => [chunk.id, chunkRevision(chunk)]);
-  const result = await runSummaryCompression(combinedText);
+  const result = await runSummaryCompression(combinedText, signal);
+  if (signal?.aborted) return null;
 
   assertSameChat(chatMetadataRef);
   reconcileBeforeSummaryOperation();
   for (const [id, revision] of revisions) assertChunkUnchanged(id, revision);
+  if (shouldCommit && !shouldCommit()) return null;
+  assertAllowed(chunks, budgetRun);
+  if (budgetRun && estimate(result) >= estimate(combinedText)) {
+    throw new Error("Сводка не короче оригиналов. Карточки сохранены без изменений.");
+  }
   if (!result) throw new Error("Модель вернула пустое саммари.");
 
   const startMes = Math.min(...sourceRanges.map((range) => range.start));
@@ -387,6 +417,7 @@ export async function compressSummary(chunkIds = []) {
     startMes,
     endMes,
     sourceRanges,
+    memoryLevel: 1 + Math.max(...chunks.map(c => c.memoryLevel || (c.type === "compressed" ? 1 : 0))),
     sourceText: combinedText,
     ...sourceSelection,
     text: result,

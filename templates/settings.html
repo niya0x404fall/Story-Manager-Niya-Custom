@@ -128,6 +128,23 @@
                 <b>🤖 Создавать саммари автоматически</b>
               </label>
             </div>
+            <details class="story-manager-block story-memory">
+              <summary><b>Память · эксперимент 0.5.0</b></summary>
+              <p class="story-manager-hint">Общие настройки. Карточки, закрепления и архив хранятся в текущем чате. Подсчёт приблизительный.</p>
+              <label><input type="checkbox" data-memory="memoryStats"> Статистика памяти</label>
+              <p id="story-memory-stats" aria-live="polite" hidden></p>
+              <label><input type="checkbox" data-memory="memoryDedup"> Пропускать пересказ полностью видимых исходников</label>
+              <p class="story-manager-hint">Только Chat Completion с отдельным системным блоком макроса. При сомнении оставляем пересказ.</p>
+              <label><input type="checkbox" data-memory="memoryTokens"> Автосаммари по токенам вместо числа сообщений</label>
+              <label>Порог в токенах <input class="text_pole" type="number" min="1" max="1000000" data-memory="memoryThreshold"></label>
+              <p class="story-manager-hint">Нужна включённая автоматика. Последнее сообщение остаётся в резерве. Пересборка и заполнение пробелов используют интервал в сообщениях.</p>
+              <label><input type="checkbox" data-memory="memoryBudget"> Учитывать бюджет памяти</label>
+              <label>Цель в токенах <input class="text_pole" type="number" min="1" max="1000000" data-memory="memoryCap"></label>
+              <label>Защитить последние активные карточки <input class="text_pole" type="number" min="1" max="100" data-memory="memoryKeep"></label>
+              <p class="story-manager-hint">Цель мягкая. Старые события не отбрасываются. Сжатие расходует запрос к модели. Закреплённые карточки защищены.</p>
+              <label><input type="checkbox" data-memory="memoryAutoCompress"> При превышении цели сжимать после автосаммари (до одного дополнительного запроса)</label>
+              <button type="button" class="menu_button" id="story-memory-compress">Сжать старые карточки по бюджету</button>
+            </details>
             <div class="story-manager-block story-manager-block--compact-top story-summary-auto-interval">
               <label for="story_manager_summary_interval">
                 <b>Периодичность автосаммари (видимых сообщений):</b>

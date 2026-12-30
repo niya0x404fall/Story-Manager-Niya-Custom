@@ -1,3 +1,4 @@
+import { messageCost } from "./memory.js";
 import { getContext } from "../../../../extensions.js";
 import { createEntity, getEntities, setEntities } from "./entities.js";
 import { getSettings } from "./settings.js";
@@ -388,7 +389,7 @@ export function getNextVisibleChunkRange(
 export function getNextAutomaticSummaryPlan(
   interval,
   chat = getContext()?.chat || [],
-  { safetyTail = DEFAULT_SUMMARY_SAFETY_TAIL } = {},
+  { safetyTail = DEFAULT_SUMMARY_SAFETY_TAIL, tokenLimit = 0, progress } = {},
 ) {
   const messages = Array.isArray(chat) ? chat : [];
   if (!Number.isInteger(interval) || interval < 1 || messages.length === 0) {
@@ -412,6 +413,7 @@ export function getNextAutomaticSummaryPlan(
   );
   const processed = getProcessedSummaryMessageIds();
 
+  let tokens = 0;
   const sourceMessageIds = [];
   for (let messageId = start; messageId < messages.length; messageId += 1) {
     const message = messages[messageId];
@@ -435,7 +437,11 @@ export function getNextAutomaticSummaryPlan(
     }
 
     sourceMessageIds.push(messageId);
-    if (sourceMessageIds.length === interval) {
+    if (tokenLimit > 0) {
+      tokens += messageCost(message);
+      if (progress) progress.tokens = tokens;
+    }
+    if (tokenLimit > 0 ? tokens >= tokenLimit : sourceMessageIds.length === interval) {
       return {
         start,
         end: messageId,
@@ -445,6 +451,10 @@ export function getNextAutomaticSummaryPlan(
   }
 
   return null;
+}
+
+export function memoryPlanOptions(settings, progress) {
+  return { tokenLimit: settings.memoryTokens ? settings.memoryThreshold : 0, progress };
 }
 
 export function areAutomaticSummaryPlansEqual(left, right) {
@@ -735,6 +745,13 @@ export function getCompressionBackupChunks() {
 
 export function setCompressionBackup(chunks, compressedChunkId) {
   const state = getSummaryState();
+  if (hasCompressionBackup()) {
+    if (!Array.isArray(state.memoryArchive)) state.memoryArchive = [];
+    // Wrap legacy snapshots so history reindexing never overwrites the active backup.
+    state.memoryArchive.push(Array.isArray(state.compressionBackup)
+      ? { legacy: true, sourceChunks: state.compressionBackup }
+      : state.compressionBackup);
+  }
   state.compressionBackup = {
     compressedChunkId,
     sourceChunks: JSON.parse(JSON.stringify(chunks)),
@@ -745,6 +762,19 @@ export function setCompressionBackup(chunks, compressedChunkId) {
 export function clearCompressionBackup() {
   const state = getSummaryState();
   state.compressionBackup = null;
+  delete state.memoryArchive;
+  saveSummaryState();
+}
+
+export function archiveDepth() {
+  const state = getSummaryState();
+  return (hasCompressionBackup() ? 1 : 0) +
+    (Array.isArray(state.memoryArchive) ? state.memoryArchive.length : 0);
+}
+
+function restorePreviousBackup(state) {
+  const previous = Array.isArray(state.memoryArchive) ? state.memoryArchive.pop() : null;
+  state.compressionBackup = previous?.legacy ? previous.sourceChunks : previous || null;
   saveSummaryState();
 }
 
@@ -765,18 +795,25 @@ export function rollbackCompression() {
       (chunk) => !backupIds.has(chunk.id) && chunk.type !== CHUNK_TYPE.COMPRESSED,
     );
     setEntities("summaryChunks", [...backup, ...laterChunks]);
-    clearCompressionBackup();
+    restorePreviousBackup(state);
     return;
   }
 
   const sourceChunks = backup.sourceChunks;
+  const chat = getContext().chat || [];
+  for (const card of sourceChunks) {
+    if (isSummarySourceStateCurrent(card, chat) === false) card.contextValid = false;
+  }
   const sourceIds = new Set(sourceChunks.map((chunk) => chunk.id));
+  if (currentChunks.some(c => sourceIds.has(c.id))) {
+    throw new Error("ID архивной карточки уже занят. Откат отменён без замены данных.");
+  }
   const preservedChunks = currentChunks.filter(
     (chunk) =>
       chunk.id !== backup.compressedChunkId && !sourceIds.has(chunk.id),
   );
   setEntities("summaryChunks", [...preservedChunks, ...sourceChunks]);
-  clearCompressionBackup();
+  restorePreviousBackup(state);
 }
 
 export function getChunksBefore(chunkId) {
@@ -1032,6 +1069,13 @@ export function applySummaryHistoryMutation({
     changedMessages,
   );
   changed = changed || backupChanged;
+  if (Array.isArray(state.memoryArchive)) {
+    for (const snapshot of state.memoryArchive) {
+      if (snapshot && !Array.isArray(snapshot)) {
+        changed = updateCompressionBackupForHistoryMutation(snapshot, deleted, changedMessages) || changed;
+      }
+    }
+  }
 
   if (changed) {
     const context = getContext();

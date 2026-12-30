@@ -1,3 +1,6 @@
+import { compressForBudget } from "../modules/memory-runtime.js";
+import { injectAllEntities } from "../modules/injection.js";
+import { renderSummary } from "../modules/ui/summary-list.js";
 import { updateSummaryIndicators } from "../modules/buttons.js";
 import { isGenerationInProgress } from "../modules/generation-state.js";
 import { getSettings } from "../modules/settings.js";
@@ -9,6 +12,7 @@ import {
 import {
   areAutomaticSummaryPlansEqual,
   getNextAutomaticSummaryPlan,
+  memoryPlanOptions,
   hasNewChatMessageSinceBaseline,
   syncSummaryStateWithChat,
 } from "../modules/summary-chunks.js";
@@ -74,6 +78,7 @@ export async function maybeGenerateSummary(_triggerMessageId) {
   const plan = getNextAutomaticSummaryPlan(
     getSettings().summaryInterval,
     context.chat,
+    memoryPlanOptions(getSettings()),
   );
   if (!plan) {
     return;
@@ -86,6 +91,7 @@ export async function maybeGenerateSummary(_triggerMessageId) {
     message: context.chat[messageId],
   }));
 
+  const originalChat = context.chatMetadata;
   const progressCallbacks = createSummaryBatchCallbacks(UI.summary.autoProgressTitle);
   let stopped = false;
   automaticSummaryInProgress = true;
@@ -105,6 +111,7 @@ export async function maybeGenerateSummary(_triggerMessageId) {
         const currentPlan = getNextAutomaticSummaryPlan(
           getSettings().summaryInterval,
           currentContext?.chat || [],
+          memoryPlanOptions(getSettings()),
         );
         return areAutomaticSummaryPlansEqual(plan, currentPlan);
       },
@@ -117,6 +124,16 @@ export async function maybeGenerateSummary(_triggerMessageId) {
     });
     if (result !== null) {
       toastSummarySuccess(UI.summary.autoSuccess);
+      if (originalChat === SillyTavern.getContext()?.chatMetadata && isAutomaticSummaryEnabled()) {
+        try {
+          if (await compressForBudget(true)) {
+            injectAllEntities();
+            await renderSummary();
+          }
+        } catch (error) {
+          toastSummaryError(UI.summary.compressError, error);
+        }
+      }
     } else if (stopped) {
       toastSummaryInfo(UI.summary.autoStopped);
     }

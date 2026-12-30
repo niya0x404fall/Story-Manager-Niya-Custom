@@ -1,3 +1,5 @@
+import { budgetStatus, compressForBudget, paintMemoryStats } from "../memory-runtime.js";
+import { memoryDefaults } from "../memory.js";
 import { injectAllEntities, isSummaryMacroAvailable } from "../injection.js";
 import { getSettings, saveSettings } from "../settings.js";
 import { getContext } from "../../../../../extensions.js";
@@ -49,6 +51,12 @@ function updateSummaryAutoControls($settingsPanel) {
  */
 export function refreshSummarySettingsUI($settingsPanel) {
   const settings = getSettings();
+  $settingsPanel.find("[data-memory]").each(function () {
+    const key = this.dataset.memory;
+    if (this.type === "checkbox") this.checked = settings[key];
+    else this.value = settings[key];
+  });
+  paintMemoryStats();
 
   $settingsPanel
     .find("#story_summary_enabled")
@@ -105,7 +113,7 @@ async function handleSummaryIntervalChange(newInterval) {
   settings.summaryInterval = newInterval;
   saveSettings();
 
-  if (untilNext <= 0 && pending > 0) {
+  if (!settings.memoryTokens && untilNext <= 0 && pending > 0) {
     const shouldGenerate = confirm(
       fmt.summaryIntervalConfirmBody(pending, newInterval),
     );
@@ -193,6 +201,36 @@ function resetSummaryCreationForm($settingsPanel) {
 
 export function initSummaryUI($settingsPanel) {
   const s = UI.settings.summary;
+  $settingsPanel.find("[data-memory]").on("change", async function () {
+    const key = this.dataset.memory;
+    if (!Object.hasOwn(memoryDefaults, key)) return;
+    if (!this.checkValidity() || (this.type === "number" && !this.value)) {
+      this.value = getSettings()[key];
+      return;
+    }
+    getSettings()[key] = this.type === "checkbox" ? this.checked : Number(this.value);
+    saveSettings();
+    paintMemoryStats();
+    const { updateSummaryIndicators } = await import("../buttons.js");
+    updateSummaryIndicators();
+  });
+  $settingsPanel.find("#story-memory-compress").on("click", async function () {
+    const { ids } = budgetStatus();
+    if (!ids.length) return toastSummaryWarning("Включите бюджет. Нужны превышение цели и минимум две подходящие старые карточки подряд.");
+    if (!confirm("Сжать старые карточки (" + ids.length + " шт.) одним запросом? Оригиналы останутся в архиве.")) return;
+    this.disabled = true;
+    try {
+      if (await compressForBudget()) {
+        injectAllEntities();
+        await renderSummary();
+        toastSummarySuccess(UI.summary.compressSuccess);
+      } else toastSummaryWarning("Сжатие не запущено. Проверьте очередь и бюджет.");
+    } catch (error) {
+      toastSummaryError(UI.summary.compressError, error);
+    } finally {
+      this.disabled = false;
+    }
+  });
 
   $settingsPanel
     .find("#story_summary_enabled")

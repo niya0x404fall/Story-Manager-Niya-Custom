@@ -78,6 +78,7 @@ try {
       const injection = await import(prefix + "modules/injection.js");
       injection.registerSummaryMacro();
       (await import(prefix + "modules/ui/apply-ui-text.js")).applySettingsPanelText($panel);
+      (await import(prefix + "modules/ui/workspace-layout.js")).initWorkspaceLayout($panel);
       (await import(prefix + "modules/ui/summary-settings.js")).initSummaryUI($panel);
       injection.injectAllEntities();
     }, { prefix, supported });
@@ -85,6 +86,17 @@ try {
     const position = page.locator("#story_manager_summary_injection_position");
     if (supported) {
       assert.equal(await page.locator(".story-summary-macro-hint").isVisible(), false);
+      await page.locator(".story-memory summary").click();
+      assert.equal(await page.locator(".story-memory input:checked").count(), 0);
+      await page.locator('[data-memory="memoryStats"]').check();
+      await page.locator('[data-memory="memoryTokens"]').check();
+      await page.locator('[data-memory="memoryBudget"]').check();
+      await page.locator('[data-memory="memoryCap"]').fill("3600");
+      await page.locator('[data-memory="memoryCap"]').blur();
+      assert.match(await page.locator("#story-memory-stats").innerText(), /3600/);
+      assert.equal(await page.evaluate(() => window.extensionSettings["story-manager"].memoryTokens), true);
+      assert.equal(await page.locator('[data-memory="memoryAutoCompress"]').isChecked(), false);
+      await page.locator('[data-story-view="settings"]').click();
       await position.selectOption("preset_macro");
       assert.equal(await page.locator(".story-summary-role-field").isVisible(), false);
       assert.equal(await page.locator(".story-summary-depth-field").isVisible(), false);
@@ -94,9 +106,11 @@ try {
       assert.match(await page.evaluate(() => window.handlers.story_manager_summary()), /BROWSER_MEMORY/);
       const hint = await page.locator(".story-summary-macro-hint").boundingBox();
       assert.ok(hint.x >= 0 && hint.x + hint.width <= 390);
+      await page.locator('[data-story-view="history"]').click();
       await page.locator("#story_summary_enabled").uncheck();
       assert.equal(await page.evaluate(() => window.handlers.story_manager_summary()), "");
       await page.locator("#story_summary_enabled").check();
+      await page.locator('[data-story-view="settings"]').click();
       await position.selectOption("chat_depth");
       assert.equal(await page.locator(".story-summary-role-field").isVisible(), true);
       assert.equal(await page.locator(".story-summary-depth-field").isVisible(), true);
@@ -104,6 +118,7 @@ try {
       assert.equal(await page.evaluate(() => window.handlers.story_manager_summary()), "");
       assert.match(await page.evaluate(() => window.prompts["story-manager-summary"]), /BROWSER_MEMORY/);
     } else {
+      await page.locator('[data-story-view="settings"]').click();
       assert.equal(await position.locator('option[value="preset_macro"]').isDisabled(), true);
       assert.equal(await page.locator(".story-summary-macro-unavailable").isVisible(), true);
       await page.evaluate(async prefix => {

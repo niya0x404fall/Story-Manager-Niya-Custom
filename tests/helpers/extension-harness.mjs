@@ -6,7 +6,7 @@ import path from "node:path";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 /** Реальные модули расширения; ST и единственная граница AI заменены локально. */
-export function createExtensionHarness({ chat = [], chunks = [], settings = {} } = {}) {
+export function createExtensionHarness({ chat = [], chunks = [], settings = {}, overrides = {} } = {}) {
   const state = {
     context: { chat, chatMetadata: { "story-manager-summary-chunks": chunks } },
     calls: [], saves: 0, promptCalls: [], extensionPrompts: new Map(),
@@ -31,6 +31,7 @@ export function createExtensionHarness({ chat = [], chunks = [], settings = {} }
     }],
     ["modules/image-defaults.js", { createDefaultImagePreset: () => ({}) }],
   ]);
+  for (const [name, exports] of Object.entries(overrides)) mocks.set(name, exports);
   const external = {
     "extensions.js": { getContext: () => state.context, extension_settings: state.extensionSettings },
     "script.js": {
@@ -60,6 +61,14 @@ export function createExtensionHarness({ chat = [], chunks = [], settings = {} }
       }, { context: sandbox, identifier: url })
       : new vm.SourceTextModule(readFileSync(filename, "utf8"), {
         context: sandbox, identifier: url,
+        async importModuleDynamically(specifier, parent) {
+          const child = moduleAt(new URL(specifier, parent.identifier).href);
+          if (child.status === "unlinked") {
+            await child.link((name, ref) => moduleAt(new URL(name, ref.identifier).href));
+          }
+          if (child.status === "linked") await child.evaluate();
+          return child;
+        },
         initializeImportMeta: (meta) => { meta.url = url; },
       });
     cache.set(url, module);

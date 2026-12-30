@@ -1,3 +1,4 @@
+import { memoryDefaults, normalizeMemory } from "./memory.js";
 import { saveSettingsDebounced } from "../../../../../script.js";
 import { extension_settings } from "../../../../extensions.js";
 import { createDefaultImagePreset } from "./image-defaults.js";
@@ -274,6 +275,7 @@ Rules:
   summaryEnabled: false,
   /** Автоматически создавать новую карточку при достижении интервала. */
   summaryAutoEnabled: false,
+  ...memoryDefaults,
   summaryInterval: 10,
   /** Отдельная позиция инъекции саммари; остальные сущности остаются в Main Prompt. */
   summaryInjectionPosition: "main_prompt",
@@ -317,6 +319,7 @@ function normalizeSettings(rawSettings = {}) {
     ...rawSettings,
   };
 
+  normalizeMemory(settings);
   // До 0.3.6 один переключатель одновременно управлял контекстом и автоматикой.
   // При первом обновлении сохраняем прежнее поведение, затем настройки независимы.
   if (!Object.prototype.hasOwnProperty.call(rawSettings, "summaryEnabled")) {
